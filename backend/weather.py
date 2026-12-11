@@ -9,7 +9,7 @@ from typing import Optional
 
 import requests
 
-from . import kma
+from . import cache, kma
 from .kma import KST, SEOUL_LAT, SEOUL_LON, SEOUL_NX, SEOUL_NY, KmaError
 from .schemas import WeatherResponse
 
@@ -70,7 +70,7 @@ def fetch_from_kma(nx: int = SEOUL_NX, ny: int = SEOUL_NY) -> WeatherResponse:
     pty_code = kma._to_int(values.get("PTY"))
     sky_code = kma.fetch_sky_code(nx, ny)
 
-    return WeatherResponse(
+    result = WeatherResponse(
         current_temperature_c=temperature,
         condition=kma.describe_condition(pty_code, sky_code),
         humidity_percent=humidity,
@@ -89,6 +89,8 @@ def fetch_from_kma(nx: int = SEOUL_NX, ny: int = SEOUL_NY) -> WeatherResponse:
         source="기상청 초단기실황",
         status="live",
     )
+    cache.put(nx, ny, result)
+    return result
 
 
 # --------------------------------------------------------------------------- #
@@ -135,25 +137,66 @@ def fetch_from_open_meteo(
 # --------------------------------------------------------------------------- #
 # 공개 진입점
 # --------------------------------------------------------------------------- #
-def fetch_current_weather(nx: int = SEOUL_NX, ny: int = SEOUL_NY) -> WeatherResponse:
-    """기상청 -> Open-Meteo -> 오프라인 순으로 현재 기상을 돌려준다."""
+def fetch_current_weather(
+    nx: int = SEOUL_NX,
+    ny: int = SEOUL_NY,
+    use_cache: bool = True,
+) -> WeatherResponse:
+    """현재 기상을 돌려준다. 단계적으로 내려가며 절대 예외를 던지지 않는다.
+
+    1. 신선한 캐시    -> 기상청 호출 생략 (쿼터 보호). status=live
+    2. 기상청 조회    -> 성공 시 캐시 갱신.        status=live
+    3. 오래된 캐시    -> 기상청 장애 시 마지막 정상값. status=cached
+    4. Open-Meteo    -> 캐시조차 없을 때.          status=fallback
+    5. 빈 응답        -> 전부 실패.                status=unavailable
+
+    Args:
+        use_cache: False 면 1단계를 건너뛰고 항상 기상청을 호출한다
+            (스케줄러가 신선한 값을 받아오기 위해 사용).
+    """
+    # 1) 신선한 캐시 -- 기상청을 부르지 않는다
+    if use_cache:
+        hit = cache.get(nx, ny, max_age_seconds=cache.FRESH_SECONDS)
+        if hit is not None:
+            cached, age = hit
+            cached.from_cache = True
+            cached.cache_age_seconds = round(age, 1)
+            return cached
+
+    # 2) 기상청
     kma_error: Optional[str] = None
     try:
         return fetch_from_kma(nx, ny)
     except (KmaError, requests.RequestException) as exc:
         kma_error = f"기상청 조회 실패: {exc}"
+    except Exception as exc:  # 예상 못 한 파싱 오류까지 흡수한다
+        kma_error = f"기상청 처리 중 예외: {type(exc).__name__}: {exc}"
 
+    # 3) 오래된 캐시 -- 기상청 데이터이므로 다른 소스보다 우선한다
+    hit = cache.get(nx, ny)
+    if hit is not None:
+        stale, age = hit
+        stale.status = "cached"
+        stale.from_cache = True
+        stale.cache_age_seconds = round(age, 1)
+        stale.detail = f"{kma_error} / 마지막 정상값({int(age // 60)}분 전)으로 응답"
+        return stale
+
+    # 4) Open-Meteo
     try:
         return fetch_from_open_meteo(detail=kma_error)
-    except (requests.RequestException, KeyError, TypeError, ValueError) as exc:
-        return WeatherResponse(
-            condition="데이터 연결 대기",
-            nx=nx,
-            ny=ny,
-            observed_at=_now_kst_iso(),
-            latitude=SEOUL_LAT,
-            longitude=SEOUL_LON,
-            source="기상청 초단기실황",
-            status="unavailable",
-            detail=f"{kma_error} / 대체 조회도 실패: {exc}",
-        )
+    except Exception as exc:
+        fallback_error = f"대체 조회도 실패: {type(exc).__name__}: {exc}"
+
+    # 5) 전부 실패
+    return WeatherResponse(
+        condition="데이터 연결 대기",
+        nx=nx,
+        ny=ny,
+        observed_at=_now_kst_iso(),
+        latitude=SEOUL_LAT,
+        longitude=SEOUL_LON,
+        source="기상청 초단기실황",
+        status="unavailable",
+        detail=f"{kma_error} / {fallback_error}",
+    )

@@ -62,17 +62,19 @@ function drawTrend(value) {
 
 const SYNC_LOG = {
   live: '기상청 실황 동기화 완료',
+  cached: '기상청 장애 · 마지막 정상값으로 자가 복구',
   fallback: '기상청 응답 지연 · 대체 데이터원 사용',
   unavailable: '기상 API 연결 재시도 대기'
 };
 
 const WEATHER_NOTE = {
   live: '기상청 초단기실황에서 데이터를 수신했습니다. 1분 주기 동기화가 활성화되어 있습니다.',
+  cached: '기상청 연결이 끊겨 마지막 정상 관측값을 유지하고 있습니다. 복구되면 자동 갱신됩니다.',
   fallback: '기상청 응답을 받지 못해 대체 데이터원으로 표시 중입니다.',
   unavailable: '기상 서버에 연결할 수 없습니다. 잠시 후 다시 동기화합니다.'
 };
 
-const AGENT_STATE = { live: 'NOMINAL', fallback: 'DEGRADED', unavailable: 'RETRYING' };
+const AGENT_STATE = { live: 'NOMINAL', cached: 'SELF-HEALED', fallback: 'DEGRADED', unavailable: 'RETRYING' };
 
 function setStat(id, value, unit = '') {
   const node = document.getElementById(id);
@@ -102,7 +104,10 @@ function render(data) {
   condition.textContent = data.condition;
   condition.classList.toggle('is-stale', status !== 'live');
 
-  document.getElementById('statSource').textContent = data.source ?? '연결 중';
+  const sourceLabel = data.source ?? '연결 중';
+  document.getElementById('statSource').textContent = data.from_cache
+    ? sourceLabel + ' (캐시)'
+    : sourceLabel;
   document.getElementById('baseTime').textContent = formatBaseTime(data);
   document.getElementById('storeState').textContent = data.stored
     ? `적재 #${data.stored_log_id}`

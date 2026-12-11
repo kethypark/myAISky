@@ -27,8 +27,11 @@ class WeatherResponse(BaseModel):
     latitude: float
     longitude: float
     source: str = Field(..., description="데이터 출처")
-    status: str = Field(..., description="live | fallback | unavailable")
+    status: str = Field(..., description="live | cached | fallback | unavailable")
     detail: Optional[str] = Field(default=None, description="실패 또는 대체 사유")
+
+    from_cache: bool = Field(default=False, description="캐시에서 제공된 응답인지")
+    cache_age_seconds: Optional[float] = Field(default=None, description="캐시 나이(초)")
 
     stored: bool = Field(default=False, description="이번 응답이 SQLite 에 적재되었는지")
     stored_log_id: Optional[int] = Field(default=None, description="적재된 weather_logs.id")

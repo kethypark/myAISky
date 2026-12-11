@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import database
+from . import cache, database, scheduler
 from .kma import SEOUL_NX, SEOUL_NY
 from .schemas import DeleteResult, WeatherLog, WeatherLogCreate, WeatherResponse
 from .weather import fetch_current_weather
@@ -54,6 +54,9 @@ _load_dotenv()
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
+ENABLE_SCHEDULER = (os.getenv("MYAISKY_SCHEDULER", "1").strip() != "0")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db_path = database.init_db()
@@ -61,8 +64,19 @@ async def lifespan(_: FastAPI):
     print(f"[myAISky] SQLite ready    -> {db_path}")
     print(f"[myAISky] KMA_API_KEY     -> {'loaded' if key_set else 'MISSING (.env 확인)'}")
     print(f"[myAISky] Seoul grid      -> nx={SEOUL_NX}, ny={SEOUL_NY}")
+
+    if ENABLE_SCHEDULER:
+        scheduler.start()
+        print(f"[myAISky] Scheduler      -> every {scheduler.INTERVAL_MINUTES} min")
+    else:
+        print("[myAISky] Scheduler      -> disabled (MYAISKY_SCHEDULER=0)")
+
     print("[myAISky] Dashboard      -> http://127.0.0.1:8000")
-    yield
+    try:
+        yield
+    finally:
+        scheduler.shutdown()
+        print("[myAISky] Scheduler      -> stopped")
 
 
 app = FastAPI(
@@ -96,11 +110,41 @@ async def dashboard(request: Request):
 
 @app.get("/health")
 async def health() -> dict:
+    """24시간 운영 점검용 종합 상태."""
+    sched = scheduler.status()
+    latest = database.latest_log()
     return {
         "status": "ok",
         "logs": database.count_logs(),
+        "latest_log": latest,
         "kma_key_loaded": bool((os.getenv("KMA_API_KEY") or "").strip()),
+        "scheduler": {
+            "running": sched["running"],
+            "interval_minutes": sched["interval_minutes"],
+            "next_run_at": sched["next_run_at"],
+            "runs_total": sched["runs_total"],
+            "results": sched["results"],
+        },
+        "cache": {"entries": cache.stats()["entries"]},
     }
+
+
+@app.get("/api/ops/scheduler")
+async def ops_scheduler() -> dict:
+    """스케줄러 생존 여부와 최근 실행 이력."""
+    return scheduler.status()
+
+
+@app.get("/api/ops/cache")
+async def ops_cache() -> dict:
+    """캐시 현황."""
+    return cache.stats()
+
+
+@app.post("/api/ops/collect-now", status_code=status.HTTP_202_ACCEPTED)
+async def ops_collect_now() -> dict:
+    """스케줄러 주기를 기다리지 않고 즉시 1회 수집한다."""
+    return scheduler.collect_once()
 
 
 # --------------------------------------------------------------------------- #
