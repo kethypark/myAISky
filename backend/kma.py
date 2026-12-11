@@ -111,14 +111,23 @@ def _request(path: str, base_date: str, base_time: str, nx: int, ny: int) -> lis
         },
         timeout=REQUEST_TIMEOUT,
     )
-    response.raise_for_status()
 
     try:
         payload = response.json()
     except ValueError as exc:
         # 인증키 오류 등은 JSON 대신 XML/HTML 로 돌아온다.
         snippet = response.text[:200].replace("\n", " ")
-        raise KmaError(f"기상청 응답을 JSON 으로 해석할 수 없습니다: {snippet}") from exc
+        raise KmaError(f"기상청 응답을 JSON 으로 해석할 수 없습니다 (HTTP {response.status_code}): {snippet}") from exc
+
+    # 인증키 오류·트래픽 초과 등은 403 + OpenAPI_ServiceResponse 스키마로 온다.
+    common = payload.get("OpenAPI_ServiceResponse", {}).get("cmmMsgHeader")
+    if common:
+        raise KmaError(
+            f"기상청 인증 오류 [{common.get('returnReasonCode')}] "
+            f"{common.get('returnAuthMsg')} ({common.get('errMsg')})"
+        )
+
+    response.raise_for_status()
 
     header = payload.get("response", {}).get("header", {})
     code = header.get("resultCode")
