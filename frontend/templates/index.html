@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f5ee">
+  <title>{{ title }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', path='/css/style.css') }}">
+</head>
+<body>
+  <div class="page">
+    <div class="dashboard">
+      <header class="topbar">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><path d="M4 17.5c2.2-5.8 5-8.7 8.4-8.7 2.4 0 4.2 1.6 5.3 4.7 1-1.6 2.2-2.4 3.6-2.4 1.4 0 2.4.8 2.9 2.3M3.5 21h20" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="19.4" cy="6.4" r="2.3" fill="#d47c60"/></svg></div>
+          <div><h1>myAISky</h1><p>AI Weather &amp; Agent Monitoring Dashboard</p></div>
+        </div>
+        <div class="active-badge">24/7 Sandbox Active</div>
+      </header>
+      <main>
+        <div class="section-heading"><p class="eyebrow">System overview / Seoul</p><span class="updated" id="lastUpdated">SYNC --:--</span></div>
+        <section class="stats" aria-label="현재 기상 통계">
+          <article class="stat"><div class="stat-label">현재 기온 <span class="stat-index">01</span></div><div class="stat-value"><span id="statTemp">--</span><small>°C</small></div></article>
+          <article class="stat"><div class="stat-label">습도 <span class="stat-index">02</span></div><div class="stat-value"><span id="statHumidity">--</span><small>%</small></div></article>
+          <article class="stat"><div class="stat-label">풍속 <span class="stat-index">03</span></div><div class="stat-value"><span id="statWind">--</span><small>km/h</small></div></article>
+          <article class="stat"><div class="stat-label">데이터 소스 <span class="stat-index">04</span></div><div class="stat-value" style="font-size:18px"><span id="statSource">연결 중</span></div></article>
+        </section>
+        <section class="main-grid">
+          <article class="weather-panel">
+            <div class="weather-top">
+              <div><p class="eyebrow">Live weather analysis</p><h2 class="weather-title">실시간 기상 데이터 분석</h2><span class="location">서울 · 대한민국 / 37.57°N, 126.98°E</span></div>
+              <span class="condition" id="condition">관측 대기</span>
+            </div>
+            <div class="temperature-row"><div class="temperature"><span id="mainTemp">--</span><sup>°</sup></div><p class="weather-note" id="weatherNote">최신 관측 데이터를 불러오고 있습니다.</p></div>
+            <div class="chart-wrap"><canvas id="trendChart" aria-label="최근 온도 추세"></canvas></div>
+            <div class="chart-caption"><span>6H TEMPERATURE TREND</span><span id="chartRange">LIVE OBSERVATION</span></div>
+          </article>
+          <aside class="logs" aria-label="AI 에이전트 실시간 로그">
+            <div class="logs-head"><h2>AI 에이전트 실시간 로그</h2><span class="live-label">Live stream</span></div>
+            <div class="log-list" id="logList" aria-live="polite">
+              <div class="log-entry"><span class="log-time">--:--:--</span><span class="log-message">대시보드 런타임 초기화 중</span></div>
+            </div>
+            <div class="log-footer">AGENT NODE / SEOUL-01 &nbsp;·&nbsp; <span id="agentState">INITIALIZING</span></div>
+          </aside>
+        </section>
+        <section class="control-panel">
+          <div class="control-copy"><h2>Manual Control Panel</h2><p>데이터 동기화 · SQLite 적재 · 상태 리포트 생성 &nbsp;·&nbsp; 적재 레코드 <span id="logCount">--</span>건</p></div>
+          <div class="control-actions"><button class="action" id="syncButton" type="button">데이터 동기화</button><button class="action" id="storeButton" type="button">DB 적재</button><button class="action primary" id="reportButton" type="button">리포트 생성</button></div>
+        </section>
+      </main>
+      <footer class="footer"><span>MYAISKY / WEATHER INTELLIGENCE</span><span>API <a href="/api/weather">/api/weather</a> &nbsp;·&nbsp; DOCS <a href="/docs">/docs</a> &nbsp;·&nbsp; RUN uvicorn backend.main:app --reload</span></footer>
+    </div>
+  </div>
+  <script src="{{ url_for('static', path='/js/app.js') }}"></script>
+</body>
+</html>
