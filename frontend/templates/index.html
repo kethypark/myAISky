@@ -21,17 +21,17 @@
         <div class="active-badge">24/7 Sandbox Active</div>
       </header>
       <main>
-        <div class="section-heading"><p class="eyebrow">System overview / Seoul</p><span class="updated" id="lastUpdated">SYNC --:--</span></div>
+        <div class="section-heading"><p class="eyebrow">System overview / Seoul · 격자 {{ grid_nx }},{{ grid_ny }}</p><span class="updated" id="lastUpdated">SYNC --:--</span></div>
         <section class="stats" aria-label="현재 기상 통계">
           <article class="stat"><div class="stat-label">현재 기온 <span class="stat-index">01</span></div><div class="stat-value"><span id="statTemp">--</span><small>°C</small></div></article>
           <article class="stat"><div class="stat-label">습도 <span class="stat-index">02</span></div><div class="stat-value"><span id="statHumidity">--</span><small>%</small></div></article>
           <article class="stat"><div class="stat-label">풍속 <span class="stat-index">03</span></div><div class="stat-value"><span id="statWind">--</span><small>km/h</small></div></article>
-          <article class="stat"><div class="stat-label">데이터 소스 <span class="stat-index">04</span></div><div class="stat-value" style="font-size:18px"><span id="statSource">연결 중</span></div></article>
+          <article class="stat"><div class="stat-label">1시간 강수량 <span class="stat-index">04</span></div><div class="stat-value"><span id="statRain">--</span><small>mm</small></div></article>
         </section>
         <section class="main-grid">
           <article class="weather-panel">
             <div class="weather-top">
-              <div><p class="eyebrow">Live weather analysis</p><h2 class="weather-title">실시간 기상 데이터 분석</h2><span class="location">서울 · 대한민국 / 37.57°N, 126.98°E</span></div>
+              <div><p class="eyebrow">Live weather analysis</p><h2 class="weather-title">실시간 기상 데이터 분석</h2><span class="location">서울 · 대한민국 / 격자 {{ grid_nx }}, {{ grid_ny }} · 37.57°N, 126.98°E</span><div class="source-line">출처 <strong id="statSource">연결 중</strong><span class="dot"></span>발표 <strong id="baseTime">--:--</strong><span class="dot"></span>DB <strong id="storeState">대기</strong></div></div>
               <span class="condition" id="condition">관측 대기</span>
             </div>
             <div class="temperature-row"><div class="temperature"><span id="mainTemp">--</span><sup>°</sup></div><p class="weather-note" id="weatherNote">최신 관측 데이터를 불러오고 있습니다.</p></div>
@@ -51,7 +51,7 @@
           <div class="control-actions"><button class="action" id="syncButton" type="button">데이터 동기화</button><button class="action" id="storeButton" type="button">DB 적재</button><button class="action primary" id="reportButton" type="button">리포트 생성</button></div>
         </section>
       </main>
-      <footer class="footer"><span>MYAISKY / WEATHER INTELLIGENCE</span><span>API <a href="/api/weather">/api/weather</a> &nbsp;·&nbsp; DOCS <a href="/docs">/docs</a> &nbsp;·&nbsp; RUN uvicorn backend.main:app --reload</span></footer>
+      <footer class="footer"><span>MYAISKY / 기상청 단기예보 조회서비스</span><span>API <a href="/api/weather">/api/weather</a> &nbsp;·&nbsp; DOCS <a href="/docs">/docs</a> &nbsp;·&nbsp; RUN uvicorn backend.main:app --reload</span></footer>
     </div>
   </div>
   <script src="{{ url_for('static', path='/js/app.js') }}"></script>

@@ -60,26 +60,75 @@ function drawTrend(value) {
   ctx.beginPath(); ctx.arc(latest.x, latest.y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#d47c60'; ctx.fill();
 }
 
+const SYNC_LOG = {
+  live: '기상청 실황 동기화 완료',
+  fallback: '기상청 응답 지연 · 대체 데이터원 사용',
+  unavailable: '기상 API 연결 재시도 대기'
+};
+
+const WEATHER_NOTE = {
+  live: '기상청 초단기실황에서 데이터를 수신했습니다. 1분 주기 동기화가 활성화되어 있습니다.',
+  fallback: '기상청 응답을 받지 못해 대체 데이터원으로 표시 중입니다.',
+  unavailable: '기상 서버에 연결할 수 없습니다. 잠시 후 다시 동기화합니다.'
+};
+
+const AGENT_STATE = { live: 'NOMINAL', fallback: 'DEGRADED', unavailable: 'RETRYING' };
+
+function setStat(id, value, unit = '') {
+  const node = document.getElementById(id);
+  const missing = value == null || value === '';
+  node.textContent = missing ? '--' : value + unit;
+  node.classList.toggle('is-pending', missing);
+}
+
+function formatBaseTime(data) {
+  if (!data.base_time) {
+    return data.observed_at ? data.observed_at.slice(11, 16) : '--:--';
+  }
+  const hhmm = String(data.base_time).padStart(4, '0');
+  return `${hhmm.slice(0, 2)}:${hhmm.slice(2, 4)}`;
+}
+
+function render(data) {
+  const status = data.status || 'unavailable';
+
+  setStat('statTemp', data.current_temperature_c);
+  setStat('statHumidity', data.humidity_percent);
+  setStat('statWind', data.wind_speed_kmh);
+  setStat('statRain', data.precipitation_mm);
+  document.getElementById('mainTemp').textContent = data.current_temperature_c ?? '--';
+
+  const condition = document.getElementById('condition');
+  condition.textContent = data.condition;
+  condition.classList.toggle('is-stale', status !== 'live');
+
+  document.getElementById('statSource').textContent = data.source ?? '연결 중';
+  document.getElementById('baseTime').textContent = formatBaseTime(data);
+  document.getElementById('storeState').textContent = data.stored
+    ? `적재 #${data.stored_log_id}`
+    : (data.stored_log_id ? `최신 #${data.stored_log_id}` : '대기');
+
+  document.getElementById('weatherNote').textContent = data.detail && status !== 'live'
+    ? WEATHER_NOTE[status] + ' (' + data.detail.slice(0, 80) + ')'
+    : WEATHER_NOTE[status];
+  document.getElementById('lastUpdated').textContent = 'SYNC ' + new Date().toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit' });
+  document.getElementById('agentState').textContent = AGENT_STATE[status] ?? 'RETRYING';
+}
+
 async function syncWeather() {
   syncButton.disabled = true;
   syncButton.textContent = '동기화 중';
   try {
     const response = await fetch('/api/weather');
     const data = await response.json();
-    document.getElementById('statTemp').textContent = data.current_temperature_c ?? '--';
-    document.getElementById('mainTemp').textContent = data.current_temperature_c ?? '--';
-    document.getElementById('statHumidity').textContent = data.humidity_percent ?? '--';
-    document.getElementById('statWind').textContent = data.wind_speed_kmh ?? '--';
-    document.getElementById('statSource').textContent = data.status === 'live' ? data.source : '대기 중';
-    document.getElementById('condition').textContent = data.condition;
-    document.getElementById('weatherNote').textContent = data.status === 'live'
-      ? '기상 관측망에서 데이터를 수신했습니다. 정기 동기화가 활성화되어 있습니다.'
-      : '기상 서버에 연결할 수 없습니다. 잠시 후 다시 동기화합니다.';
-    document.getElementById('lastUpdated').textContent = 'SYNC ' + new Date().toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit' });
-    document.getElementById('agentState').textContent = data.status === 'live' ? 'NOMINAL' : 'RETRYING';
+    render(data);
     if (data.current_temperature_c != null) history.push(data.current_temperature_c);
     drawTrend(data.current_temperature_c);
-    addLog(data.status === 'live' ? '기상 데이터 동기화 완료' : '기상 API 연결 재시도 대기', data.condition);
+    addLog(SYNC_LOG[data.status] ?? '기상 데이터 동기화', data.condition);
+    if (data.stored) {
+      addLog('SQLite 자동 적재', `#${data.stored_log_id} ${data.current_temperature_c}°C`);
+    }
+    await refreshLogCount();
   } catch (error) {
     document.getElementById('statSource').textContent = '오프라인';
     document.getElementById('agentState').textContent = 'OFFLINE';

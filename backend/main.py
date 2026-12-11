@@ -1,8 +1,12 @@
 """myAISky 백엔드 엔트리포인트.
 
 실행: uvicorn backend.main:app --reload  (또는 프로젝트 루트의 run.bat)
+
+기상청 단기예보 조회서비스에서 서울(nx=55, ny=127) 실시간 기상을 받아
+SQLite(weather_logs.db)에 적재하고 대시보드로 렌더링한다.
 """
 
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List
@@ -13,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import database
+from .kma import SEOUL_NX, SEOUL_NY
 from .schemas import DeleteResult, WeatherLog, WeatherLogCreate, WeatherResponse
 from .weather import fetch_current_weather
 
@@ -22,21 +27,48 @@ FRONTEND_DIR = PROJECT_ROOT / "frontend"
 STATIC_DIR = FRONTEND_DIR / "static"
 TEMPLATES_DIR = FRONTEND_DIR / "templates"
 
+
+def _load_dotenv() -> None:
+    """프로젝트 루트 .env 를 환경변수로 읽어들인다 (python-dotenv 없으면 직접 파싱)."""
+    env_path = PROJECT_ROOT / ".env"
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(env_path)
+        return
+    except ImportError:
+        pass
+
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     db_path = database.init_db()
-    print(f"[myAISky] SQLite ready -> {db_path}")
-    print("[myAISky] Dashboard on http://127.0.0.1:8000")
+    key_set = bool((os.getenv("KMA_API_KEY") or "").strip())
+    print(f"[myAISky] SQLite ready    -> {db_path}")
+    print(f"[myAISky] KMA_API_KEY     -> {'loaded' if key_set else 'MISSING (.env 확인)'}")
+    print(f"[myAISky] Seoul grid      -> nx={SEOUL_NX}, ny={SEOUL_NY}")
+    print("[myAISky] Dashboard      -> http://127.0.0.1:8000")
     yield
 
 
 app = FastAPI(
     title="myAISky",
-    description="AI Weather & Agent Monitoring Dashboard",
-    version="1.0.0",
+    description="기상청 실시간 기상 데이터 + SQLite 적재 대시보드",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
@@ -54,24 +86,65 @@ async def dashboard(request: Request):
     return templates.TemplateResponse(
         request,
         "index.html",
-        {"title": "myAISky | Weather & Agent Monitoring"},
+        {
+            "title": "myAISky | Weather & Agent Monitoring",
+            "grid_nx": SEOUL_NX,
+            "grid_ny": SEOUL_NY,
+        },
     )
 
 
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "logs": database.count_logs()}
+    return {
+        "status": "ok",
+        "logs": database.count_logs(),
+        "kma_key_loaded": bool((os.getenv("KMA_API_KEY") or "").strip()),
+    }
 
 
 # --------------------------------------------------------------------------- #
-# 기상 API
+# 기상 API — 기상청 실시간 조회 + SQLite 자동 적재
 # --------------------------------------------------------------------------- #
 @app.get("/api/weather", response_model=WeatherResponse)
 def weather(
-    latitude: float = Query(default=37.5665, ge=-90, le=90),
-    longitude: float = Query(default=126.9780, ge=-180, le=180),
+    nx: int = Query(default=SEOUL_NX, ge=1, le=200, description="기상청 격자 X (서울 55)"),
+    ny: int = Query(default=SEOUL_NY, ge=1, le=200, description="기상청 격자 Y (서울 127)"),
+    store: bool = Query(default=True, description="조회 결과를 weather_logs 에 적재할지"),
 ) -> WeatherResponse:
-    return fetch_current_weather(latitude, longitude)
+    """기상청 실시간 기상을 조회하고, 새 관측이면 SQLite 에 적재한다."""
+    current = fetch_current_weather(nx, ny)
+
+    if store and current.current_temperature_c is not None:
+        row, created = database.insert_log_if_new(
+            temperature=current.current_temperature_c,
+            condition=current.condition,
+            timestamp=current.observed_at,
+        )
+        current.stored = created
+        current.stored_log_id = row["id"]
+
+    return current
+
+
+@app.post("/api/weather/collect", response_model=WeatherLog, status_code=status.HTTP_201_CREATED)
+def collect_weather(
+    nx: int = Query(default=SEOUL_NX, ge=1, le=200),
+    ny: int = Query(default=SEOUL_NY, ge=1, le=200),
+) -> dict:
+    """현재 기상을 수집해 SQLite 에 적재한다 (중복 관측 시각은 기존 행 반환)."""
+    current = fetch_current_weather(nx, ny)
+    if current.current_temperature_c is None:
+        raise HTTPException(
+            status_code=503,
+            detail=current.detail or "기상 API 에서 기온을 받지 못해 적재를 건너뛰었습니다.",
+        )
+    row, _ = database.insert_log_if_new(
+        temperature=current.current_temperature_c,
+        condition=current.condition,
+        timestamp=current.observed_at,
+    )
+    return row
 
 
 # --------------------------------------------------------------------------- #
@@ -110,25 +183,6 @@ def remove_log(log_id: int) -> dict:
     if deleted == 0:
         raise HTTPException(status_code=404, detail=f"log {log_id} not found")
     return {"deleted": deleted}
-
-
-@app.post("/api/weather/collect", response_model=WeatherLog, status_code=status.HTTP_201_CREATED)
-def collect_weather(
-    latitude: float = Query(default=37.5665, ge=-90, le=90),
-    longitude: float = Query(default=126.9780, ge=-180, le=180),
-) -> dict:
-    """현재 기상을 수집해 그대로 SQLite 에 적재한다."""
-    current = fetch_current_weather(latitude, longitude)
-    if current.current_temperature_c is None:
-        raise HTTPException(
-            status_code=503,
-            detail="기상 API 에서 기온을 받지 못해 적재를 건너뛰었습니다.",
-        )
-    return database.insert_log(
-        temperature=current.current_temperature_c,
-        condition=current.condition,
-        timestamp=current.observed_at,
-    )
 
 
 if __name__ == "__main__":

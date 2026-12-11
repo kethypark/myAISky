@@ -6,9 +6,11 @@
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterator, List, Optional
+from typing import Iterator, List, Optional, Tuple
+
+KST = timezone(timedelta(hours=9))
 
 BASE_DIR = Path(__file__).resolve().parent
 DB_PATH = BASE_DIR / "weather_logs.db"
@@ -50,13 +52,14 @@ def init_db() -> Path:
     return DB_PATH
 
 
-def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+def _now_iso() -> str:
+    """KST 기준 ISO8601 문자열 (기상청 발표 시각과 동일 기준)."""
+    return datetime.now(KST).isoformat(timespec="seconds")
 
 
 def insert_log(temperature: float, condition: str, timestamp: Optional[str] = None) -> dict:
     """기상 로그 1건을 적재하고 저장된 행을 돌려준다."""
-    recorded_at = timestamp or _utc_now()
+    recorded_at = timestamp or _now_iso()
     with get_connection() as connection:
         cursor = connection.execute(
             "INSERT INTO weather_logs (temperature, condition, timestamp) VALUES (?, ?, ?)",
@@ -100,6 +103,43 @@ def delete_log(log_id: int) -> int:
             (int(log_id),),
         )
         return cursor.rowcount
+
+
+def find_by_timestamp(timestamp: str) -> Optional[dict]:
+    """같은 관측 시각의 로그가 이미 있는지 확인한다."""
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT id, temperature, condition, timestamp"
+            " FROM weather_logs WHERE timestamp = ? ORDER BY id DESC LIMIT 1",
+            (str(timestamp),),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def insert_log_if_new(
+    temperature: float,
+    condition: str,
+    timestamp: Optional[str] = None,
+) -> Tuple[dict, bool]:
+    """같은 관측 시각이 없을 때만 적재한다.
+
+    기상청 초단기실황은 1시간 단위로 갱신되는데 대시보드는 1분마다 폴링하므로,
+    관측 시각을 기준으로 중복 적재를 막아 테이블이 같은 값으로 불어나지 않게 한다.
+
+    Returns:
+        (저장된 행, 이번 호출로 새로 적재되었는지)
+    """
+    recorded_at = timestamp or _now_iso()
+    existing = find_by_timestamp(recorded_at)
+    if existing is not None:
+        return existing, False
+    return insert_log(temperature, condition, recorded_at), True
+
+
+def latest_log() -> Optional[dict]:
+    """가장 최근 적재 로그."""
+    rows = list_logs(limit=1)
+    return rows[0] if rows else None
 
 
 def count_logs() -> int:
